@@ -65,7 +65,7 @@ label.f input,label.f select,label.f textarea{display:block;width:100%;margin-to
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);z-index:9;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .bar .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:12px}
 .bar .lab{font-size:13px;opacity:.75}
-.bar .num{font-size:clamp(24px,7vw,32px);font-weight:900;color:var(--gold2);line-height:1.1;white-space:nowrap}
+.bar .num{font-size:clamp(24px,7vw,32px);font-weight:900;color:light-dark(#e5b443,#7a5408);line-height:1.1;white-space:nowrap}
 .bar .grow{flex:1}
 .bar .btn{background:var(--gold);color:var(--goldink);border:0}
 /* calculation sheet: always light so exported image looks the same */
@@ -136,42 +136,87 @@ const ITEMS=[
 const IMAP=Object.fromEntries(ITEMS.map(i=>[i.k,i]));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=v=>{const x=parseFloat(String(v??'').replace(/,/g,''));return isFinite(x)?x:0};
+/* 數字：全形、逗號、空白、$、「萬」「千」都看得懂；負數與亂碼當 0 */
+const num=v=>{let s=String(v??'').normalize('NFKC').replace(/[\s,]/g,'').replace(/万/g,'萬').replace(/^(NTD?\$?|TWD|\$|新[臺台]幣)/i,'');
+ let m=s.match(/^(\d*\.?\d+)萬(?:(\d*\.?\d+)千|(\d{3,4})|(\d))?元?整?$/),x;
+ if(m)x=Math.round(m[1]*1e4+(m[2]||0)*1e3+Number(m[3]||0)+(m[4]||0)*1e3);
+ else if(m=s.match(/^(\d*\.?\d+)千元?整?$/))x=Math.round(m[1]*1e3);
+ else x=/[億萬千百]/.test(s)?0:parseFloat(s);
+ return isFinite(x)&&x>0?x:0};
+/* 比例：「3成」＝30、「3成5」＝35 */
+const pct=v=>{const m=String(v??'').normalize('NFKC').trim().match(/^(\d+)成(\d)?$/);return Math.min(100,m?m[1]*10+Number(m[2]||0):num(v))};
+/* 不是單純數字的輸入，離開欄位時說明讀成多少，避免默默算錯 */
+const readAs=(v,isPct)=>{const s=String(v??'').normalize('NFKC').trim();return !s||/^[\d,]*\.?\d*%?$/.test(s)&&(isPct?num(s)<=100:true)?'':`「${s.slice(0,12)}」讀成 ${isPct?p2(pct(s))+'%':p2(num(s)).toLocaleString('zh-TW')}，請確認`};
+const p2=n=>+n.toFixed(2);
 const fmt=n=>Math.round(n).toLocaleString('zh-TW');
-const today=()=>new Date().toISOString().slice(0,10);
+/* 用手機當地日期；toISOString 是 UTC，台灣早上 8 點前會少一天 */
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const today=()=>ymd(new Date());
 const toastX=t=>{const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2200)};
 
 /* ---------- 計算 ---------- */
-const minWage=d=>d&&d>='2027-01-01'?30900:d&&d>='2026-01-01'?29500:28590;
-function hoff(y){if(!(y>0))return 0;const n=Math.floor(y),f=y-n;let s=0;for(let k=0;k<n;k++)s+=1/(1+0.05*k);return s+f/(1+0.05*n)}
-const yrsBetween=(a,b)=>{const x=new Date(a),y=new Date(b);return isNaN(x)||isNaN(y)?0:(y-x)/(365.2425*864e5)};
-function monthsBetween(ym,d){if(!ym||!d)return 0;const [y,m]=ym.split('-').map(Number),[Y,M]=d.split('-').map(Number);return Math.max(0,(Y-y)*12+(M-m)+1)}
-function depParts(cost,kind,made,date){const r=kind==='moto'?0.536:0.369,mo=monthsBetween(made,date);if(!cost||!mo)return {v:cost,mo};const full=Math.floor(mo/12),rem=mo%12;let v=cost;for(let i=0;i<full;i++)v-=v*r;v-=v*r*rem/12;return {v:Math.max(v,cost/10),mo}}
+const WAGE=[['2027-01-01',30900],['2026-01-01',29500],['2025-01-01',28590],['2024-01-01',27470],['2023-01-01',26400],['2022-01-01',25250],['2021-01-01',24000],['2020-01-01',23800],['2019-01-01',23100],['2018-01-01',22000]];
+const minWage=d=>{const x=d||today();return (WAGE.find(w=>x>=w[0])||WAGE[WAGE.length-1])[1]};
+const MAXY=120;
+function hoff(y){if(!(y>0))return 0;y=Math.min(y,MAXY);const n=Math.floor(y),f=y-n;let s=0;for(let k=0;k<n;k++)s+=1/(1+0.05*k);return s+f/(1+0.05*n)}
+/* 日期字串 → [年,月,日]；格式不對或不存在的日期回傳 null */
+function pd(s){const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s??''));if(!m)return null;const [y,mo,d]=m.slice(1).map(Number),t=new Date(Date.UTC(y,mo-1,d));return y>=1900&&t.getUTCMonth()===mo-1&&t.getUTCDate()===d?[y,mo,d]:null}
+const utc=(y,m,d)=>Date.UTC(y,m-1,d)/864e5;
+/* 起算日到「滿 ret 歲生日」的年數：整年＋剩餘天數/365（與判決附表的算法相同） */
+function yrsLeft(b,s,ret){const R=Math.floor(ret),end=utc(b[0]+R,b[1],b[2])+Math.round((ret-R)*365),st=utc(...s);if(st>=end)return 0;let n=0;while(n<200&&utc(s[0]+n+1,s[1],s[2])<=end)n++;return n+Math.min(1,(end-utc(s[0]+n,s[1],s[2]))/365)}
+/* 出廠年月：電腦版 Safari、Firefox 沒有月份選單，會變成手打，所以 2020/3、109/3 也接受 */
+function pym(s){const m=/^(\d{2,4})\s*[-\/.年]\s*(\d{1,2})/.exec(String(s??'').normalize('NFKC').trim());if(!m)return null;let y=+m[1];const mo=+m[2];if(m[1].length<4)y+=1911;return y>=1900&&y<2200&&mo>=1&&mo<=12?[y,mo]:null}
+/* 使用月數：出廠日以 15 日計（類推民法 124 條 2 項，多數判決的作法；少數判決整月起算，會多 1 個月），不滿一月以一月計。null＝資料不足，-1＝出廠晚於事故 */
+function monthsBetween(ym,d){const a=pym(ym),b=pd(d);if(!a||!b)return null;const diff=(b[0]-a[0])*12+(b[1]-a[1]);return diff<0?-1:Math.max(1,diff+(b[2]>15?1:0))}
+const KINDS={car:[0.369,'汽車 5 年'],moto:[0.536,'機車 3 年'],biz:[0.438,'營業車 4 年']};
+const kindOf=k=>Object.hasOwn(KINDS,k)?k:'car';
+function depParts(cost,kind,made,date){const r=KINDS[kindOf(kind)][0],mo=monthsBetween(made,date);if(!cost||!(mo>0))return {v:cost,mo};const full=Math.min(50,Math.floor(mo/12)),rem=mo%12;let v=cost;for(let i=0;i<full;i++)v-=v*r;v-=v*r*rem/12;return {v:Math.max(v,cost/10),mo}}
+/* a＝金額，x＝算式（填金額與計算表都顯示），w＝提醒（只在填金額顯示） */
 function calc(c,k){
- const v=c.v[k]||{},i=IMAP[k];
+ const v=c.v[k]||{};
  switch(k){
  case 'care':{const a=num(v.fd)*num(v.fr),b=num(v.hd)*num(v.hr);return {a:a+b,x:[a?`全日 ${fmt(num(v.fr))} × ${num(v.fd)} 天`:'',b?`半日 ${fmt(num(v.hr))} × ${num(v.hd)} 天`:''].filter(Boolean).join('＋')}}
- case 'work':{const m=num(v.mon)+num(v.day)/30;return {a:num(v.sal)*m,x:`月薪 ${fmt(num(v.sal))} × ${+m.toFixed(2)} 個月`}}
- case 'labor':{const st=v.start||c.date,age=c.birth&&st?yrsBetween(c.birth,st):0,y=Math.max(0,num(v.ret||65)-age),h=hoff(y),yr=num(v.sal)*12*num(v.pct)/100;
-  return {a:yr*h,x:c.birth?`年損失 ${fmt(yr)}（月薪 ${fmt(num(v.sal))} × 12 × ${num(v.pct)}%）× 霍夫曼係數 ${h.toFixed(4)}（${y.toFixed(2)} 年）`:'請先在「個案資料」填出生日期'}}
- case 'fcare':{const y=num(v.yrs),h=hoff(y),yr=num(v.rate)*365;return {a:yr*h,x:`每日 ${fmt(num(v.rate))} × 365 天 × 霍夫曼係數 ${h.toFixed(4)}（${y} 年）`}}
- case 'car':{const p=num(v.parts),d=depParts(p,v.kind||'car',v.made,c.date),a=d.v+num(v.lab)+num(v.paint);
-  return {a,x:`零件 ${fmt(p)} 折舊後 ${fmt(d.v)}（${v.kind==='moto'?'機車 3 年':'汽車 5 年'}，車齡 ${d.mo} 個月）＋工資 ${fmt(num(v.lab))}＋烤漆 ${fmt(num(v.paint))}`}}
+ case 'work':{const m=num(v.mon)+num(v.day)/30;return {a:num(v.sal)*m,x:`月薪 ${fmt(num(v.sal))} × ${p2(m)} 個月`}}
+ case 'labor':{const b=pd(c.birth),st=pd(v.start)||pd(c.date);
+  if(!b)return {a:0,x:'請先在「基本資料」填出生日期，才能計算'};
+  if(!st)return {a:0,x:'請填起算日或事故日期，才能計算'};
+  if(utc(...st)<utc(...b))return {a:0,x:'起算日早於出生日期，請檢查'};
+  const ret=String(v.ret??'').trim()===''?65:Math.min(100,num(v.ret)),y=yrsLeft(b,st,ret),h=hoff(y),p=pct(v.pct),yr=num(v.sal)*12*p/100,ds=pd(c.date),w=[];
+  if(ds&&utc(...st)<utc(...ds))w.push('起算日早於事故日，請檢查。');
+  if(ds&&c.items.work&&calc(c,'work').a>0&&utc(...st)<=utc(...ds))w.push('已另外計算「休養不能工作」，起算日請改成休養結束後，避免同一段時間重複計算。');
+  return {a:yr*h,x:`年損失 ${fmt(yr)}（月薪 ${fmt(num(v.sal))} × 12 × ${p2(p)}%）× 霍夫曼係數 ${h.toFixed(4)}（${y.toFixed(2)} 年）${y?'':`；起算日已滿 ${p2(ret)} 歲`}`,w:w.join('')}}
+ case 'fcare':{const y=Math.min(MAXY,num(v.yrs)),h=hoff(y),yr=num(v.rate)*365;return {a:yr*h,x:`每日 ${fmt(num(v.rate))} × 365 天 × 霍夫曼係數 ${h.toFixed(4)}（${y} 年）`}}
+ case 'car':{const p=num(v.parts),d=depParts(p,v.kind,v.made,c.date),a=d.v+num(v.lab)+num(v.paint),
+   part=d.mo>0?`零件 ${fmt(p)} 折舊後 ${fmt(d.v)}（${KINDS[kindOf(v.kind)][1]}，車齡 ${d.mo} 個月）`:`零件 ${fmt(p)}${p?(d.mo===-1?'（出廠年月晚於事故日，請檢查；未折舊）':'（未填出廠年月或事故日，未折舊）'):''}`;
+  return {a,x:`${part}＋工資 ${fmt(num(v.lab))}＋烤漆 ${fmt(num(v.paint))}`}}
  default:return {a:num(v.amt),x:''}
  }
 }
+/* 每一項先四捨五入到元再加總，畫面上的數字加起來才會等於合計 */
 function totals(c){
- const rows=ITEMS.filter(i=>c.items[i.k]).map(i=>({i,...calc(c,i.k)}));
- const sum=rows.reduce((s,r)=>s+r.a,0),fault=Math.min(100,num(c.fault)),after=sum*(1-fault/100),cmi=num(c.cmi);
+ const rows=ITEMS.filter(i=>c.items[i.k]).map(i=>{const r=calc(c,i.k);return {i,...r,a:Math.round(r.a)}});
+ const sum=rows.reduce((s,r)=>s+r.a,0),fault=p2(pct(c.fault)),after=Math.round(sum*(100-fault)/100),cmi=Math.round(num(c.cmi));
  return {rows,sum,fault,after,cmi,final:Math.max(0,after-cmi)};
 }
-const cmiLimit=d=>d&&d>='2026-07-01'?{death:300,all:320}:{death:200,all:220};
+const cmiLimit=d=>(d||today())>='2026-07-01'?{death:300,all:320}:{death:200,all:220};
+const limText=d=>{const L=cmiLimit(d);return `強制險上限（依事故日）：死亡、第一級失能 ${L.death} 萬元；傷害醫療 20 萬元；合計最高 ${L.all} 萬元。${d&&d<'2026-07-01'?'（2026/7/1 前的事故適用舊標準）':''}`};
+/* 讀進來的個案一律整理成固定格式，壞資料不會讓整頁空白 */
+const S=x=>x==null||typeof x==='object'?'':String(x),O=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
+function norm(c){
+ if(!c||typeof c!=='object'||Array.isArray(c))return null;
+ const o={...c,id:S(c.id),items:{},v:{}},it=O(c.items),v=O(c.v);
+ for(const f of ['name','date','birth','fault','cmi','note'])o[f]=S(c[f]);
+ for(const k of Object.keys(it))if(k!=='__proto__')o.items[k]=!!it[k];
+ for(const k of Object.keys(v))if(k!=='__proto__'){const s=O(v[k]);o.v[k]={};for(const f of Object.keys(s))if(f!=='__proto__')o.v[k][f]=S(s[f])}
+ return o;
+}
+
 
 
 const blank=()=>({id:'client',name:'',date:today(),birth:'',fault:'',cmi:'',items:{},v:{}});
 let cur=null,tab='info';
-try{const raw=localStorage.getItem(KEY);if(raw)cur=JSON.parse(raw)}catch(e){}
-if(!cur||typeof cur!=='object'||!cur.items||!cur.v)cur=blank();
+try{const raw=localStorage.getItem(KEY);if(raw)cur=norm(JSON.parse(raw))}catch(e){}
+if(!cur)cur=blank();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(cur))}catch(e){}};
 const toast=toastX;
 const lineUrl=()=>{const t=totals(cur);return 'https://line.me/R/oaMessage/@uvx9617f/?'+encodeURIComponent(`您好，我剛用車禍賠償試算，預估可請求金額約 ${fmt(t.final)} 元（事故日 ${cur.date||'未填'}），想請志豪／璟怡協助。`)};
@@ -186,14 +231,14 @@ function render(){
  updateNums();window.scrollTo(0,0);
 }
 function infoView(){
- const c=cur,L=cmiLimit(c.date);
+ const c=cur;
  return `<div class="card"><p class="lead">3 分鐘算出車禍可以請求多少賠償</p><p class="hint">照 1→4 的順序填寫，下方金色列會即時顯示預估金額。資料只存在您的手機裡，不會上傳。</p>
  <label class="f">姓名（選填）<input data-c="name" value="${esc(c.name)}" placeholder="例如：王小明"></label>
  <div class="row2"><label class="f">事故日期<input type="date" data-c="date" value="${esc(c.date)}"></label>
  <label class="f">出生日期<input type="date" data-c="birth" value="${esc(c.birth)}"></label></div>
  <div class="row2"><label class="f">您的肇事責任比例 %<input inputmode="decimal" data-c="fault" value="${esc(c.fault)}" placeholder="0"></label>
  <label class="f">已領強制險金額<input inputmode="numeric" data-c="cmi" value="${esc(c.cmi)}" placeholder="0"></label></div>
- <p class="formula">肇事責任比例：對方全責填 0；不清楚可以先填 0，之後再調整。<br>強制險上限（依事故日）：死亡、第一級失能 ${L.death} 萬元；傷害醫療 20 萬元；合計最高 ${L.all} 萬元。${c.date&&c.date<'2026-07-01'?'（2026/7/1 前的事故適用舊標準）':''}</p></div>`;
+ <p class="formula">肇事責任比例：對方全責填 0；不清楚可以先填 0，之後再調整。<br><span id="limHint"></span></p></div>`;
 }
 function pickView(){
  let g='';
@@ -203,8 +248,8 @@ function pickView(){
 function field(k,[fk,lab,t,pre]){
  const v=(cur.v[k]||{})[fk]??(fk==='ret'?65:fk==='kind'?'car':'');
  const at=`data-i="${k}" data-k="${fk}"`;
- let inp=t==='s'?`<select ${at}><option value="car"${v==='car'?' selected':''}>汽車（耐用 5 年）</option><option value="moto"${v==='moto'?' selected':''}>機車（耐用 3 年）</option></select>`
-  :t==='d'?`<input type="date" ${at} value="${esc(v)}">`:t==='mo'?`<input type="month" ${at} value="${esc(v)}">`
+ let inp=t==='s'?`<select ${at}><option value="car"${v==='car'?' selected':''}>汽車（耐用 5 年）</option><option value="moto"${v==='moto'?' selected':''}>機車（耐用 3 年）</option><option value="biz"${v==='biz'?' selected':''}>營業車（計程車、貨運，耐用 4 年）</option></select>`
+  :t==='d'?`<input type="date" ${at} value="${esc(v)}">`:t==='mo'?`<input type="month" ${at} value="${esc(v)}" placeholder="例如 2020-03">`
   :`<input inputmode="${t==='n'?'decimal':'numeric'}" ${at} value="${esc(v)}" placeholder="0">`;
  let mini='';
  if(Array.isArray(pre))mini=`<div class="mini">${pre.map(p=>`<button data-set="${k}|${fk}|${p}">${fmt(p)}</button>`).join('')}</div>`;
@@ -229,7 +274,7 @@ function extra(k){
  <tr><td colspan="2">提醒：法院不會判超過請求金額，請求要開足。</td></tr></table>`;
  if(k==='fmental')return `<p class="formula">被害人死亡時，父、母、子、女及配偶可各自請求（民法第 194 條）；重傷影響親子、配偶關係且情節重大時，也可請求（民法第 195 條第 3 項）。例如臺中 114中簡1108（2026/1）膝下截肢案，配偶判 25 萬、兒子分別判 30、10、10 萬；但也有截肢案法院認為家屬情節不夠重大而駁回（113中簡3306）。</p>`;
  if(k==='care')return `<p class="formula">法院標準不一：有判決以強制險標準每日 1,200 元計算親屬看護，也有以全日 2,400、半日 2,000 元計算。親屬看護也可以請求。</p>`;
- if(k==='car')return `<p class="formula">零件以定率遞減法折舊（汽車每年 0.369、機車每年 0.536），最低保留原價 1/10；工資、烤漆不扣折舊。車齡以出廠年月算到事故月份。</p>`;
+ if(k==='car')return `<p class="formula">零件以定率遞減法折舊（汽車每年 0.369、機車每年 0.536、營業車每年 0.438），最低保留原價 1/10；工資、烤漆不扣折舊。車齡從出廠年月（以 15 日計）算到事故日，不滿一月以一月計。各法院作法不同：有的從出廠當月整月起算，車齡多 1 個月，金額較低；臺南、嘉義有判決改用平均法，金額較高。</p>`;
  if(k==='labor')return `<p class="formula">依霍夫曼計算法扣除中間利息（年息 5%，首期不扣除）。減損比例需醫院鑑定。</p>`;
  return '';
 }
@@ -239,7 +284,7 @@ function sheetView(){
  <div class="meta"><div>姓名 <b>${esc(c.name||'—')}</b></div><div>事故日 <b>${esc(c.date||'—')}</b></div><div>您的肇責 <b>${t.fault}%</b></div><div>試算日 <b>${today()}</b></div></div>
  <table>${t.rows.map(r=>`<tr><td>${r.i.n}${r.x?`<small>${esc(r.x)}</small>`:''}</td><td>${fmt(r.a)}</td></tr>`).join('')||'<tr><td colspan="2">尚未選擇項目</td></tr>'}
  <tr class="sub"><td>損害合計</td><td>${fmt(t.sum)}</td></tr>
- ${t.fault?`<tr class="minus"><td>扣除您的肇責 ${t.fault}%<small>${fmt(t.sum)} × ${100-t.fault}% = ${fmt(t.after)}</small></td><td>−${fmt(t.sum-t.after)}</td></tr>`:''}
+ ${t.fault?`<tr class="minus"><td>扣除您的肇責 ${t.fault}%<small>${fmt(t.sum)} × ${p2(100-t.fault)}% = ${fmt(t.after)}</small></td><td>−${fmt(t.sum-t.after)}</td></tr>`:''}
  ${t.cmi?`<tr class="minus"><td>扣除已領強制險<small>強制汽車責任保險法第 32 條</small></td><td>−${fmt(t.cmi)}</td></tr>`:''}
  <tr class="total"><td>預估可請求金額</td><td>${fmt(t.final)}</td></tr></table>
  <div class="foot">本試算僅供參考，實際金額以雙方調解或法院判決為準。精神慰撫金由法院依傷勢、雙方身分及經濟狀況酌定。<br>試算服務：保險小管家｜志豪 &amp; 璟怡</div></div>
@@ -249,7 +294,8 @@ function sheetView(){
 }
 function updateNums(){
  const t=totals(cur);$('#barNum').textContent=fmt(t.final);
- t.rows.forEach(r=>{const s=document.getElementById('sub-'+r.i.k),x=document.getElementById('fx-'+r.i.k);if(s)s.textContent=fmt(r.a);if(x)x.textContent=r.x});
+ t.rows.forEach(r=>{const s=document.getElementById('sub-'+r.i.k),x=document.getElementById('fx-'+r.i.k);if(s)s.textContent=fmt(r.a);if(x)x.textContent=r.x+(r.w?(r.x?'　':'')+'※'+r.w:'')});
+ const lh=$('#limHint');if(lh)lh.textContent=limText(cur.date);
  const u=lineUrl();['lineBig','lineBar'].forEach(id=>{const a=document.getElementById(id);if(a)a.href=u});
 }
 function modal(html){$('#mbox').innerHTML=html+`<div class="btns"><button class="btn pri" data-close>關閉</button></div>`;$('#modal').classList.add('on')}
@@ -278,12 +324,12 @@ document.addEventListener('click',e=>{
  if(b.id==='pngBtn')exportPng();
 });
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('change',e=>{const t=e.target;if(t.inputMode!=='decimal'&&t.inputMode!=='numeric')return;const m=readAs(t.value,t.dataset.c==='fault'||t.dataset.k==='pct');if(m)toast(m)});
 document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.c){cur[t.dataset.c]=t.value;save();updateNums();return}
  if(t.dataset.i){(cur.v[t.dataset.i]=cur.v[t.dataset.i]||{})[t.dataset.k]=t.value;save();updateNums()}
 });
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.c==='date'&&tab==='info')render()});
 render();
 }
 </script>
