@@ -240,7 +240,7 @@ function infoView(){
  <label class="f">出生日期<input type="date" data-c="birth" value="${esc(c.birth)}"></label></div>
  <div class="row2"><label class="f">您的肇事責任比例 %<input inputmode="decimal" data-c="fault" value="${esc(c.fault)}" placeholder="0"></label>
  <label class="f">已領強制險金額<input inputmode="numeric" data-c="cmi" value="${esc(c.cmi)}" placeholder="0"></label></div>
- <p class="formula">肇事責任比例：對方全責填 0；不清楚可以先填 0，之後再調整。<br><span id="limHint"></span></p></div>`;
+ <p class="formula">肇事責任比例：對方全責填 0；不清楚可以先填 0，之後再調整。<br>死亡案件請填死者的肇責比例；乘客求償時，法院通常會算進駕駛人的比例。<br>請求時效：知道損害和賠償義務人起 2 年內，最長不超過事故起 10 年（民法第 197 條）；強制險也是 2 年、最長 10 年。<br><span id="limHint"></span></p></div>`;
 }
 function pickView(){
  let g='';
@@ -273,7 +273,7 @@ function extra(k){
  <tr><td>豐原 115豐簡523（2026/11）恥骨、多根肋骨骨折：請求多少准多少</td><td>81,687</td></tr>
  <tr><td>臺中 114中簡1108（2026/1）腳部開放性骨折、膝下截肢，本人</td><td>1,000,000</td></tr>
  <tr><td>彰化 115彰簡369（2026/7）機車撞違停車死亡，父母各</td><td>1,500,000</td></tr>
- <tr><td colspan="2">提醒：法院不會判超過請求金額，請求要開足。</td></tr></table>`;
+ <tr><td colspan="2" style="white-space:normal;text-align:left">上面實例是法院認定的慰撫金，還沒扣當事人自己的過失比例，實際拿到的可能較少。</td></tr><tr><td colspan="2">提醒：法院不會判超過請求金額，請求要開足。</td></tr></table>`;
  if(k==='fmental')return `<p class="formula">被害人死亡時，父、母、子、女及配偶可各自請求（民法第 194 條）；重傷影響親子、配偶關係且情節重大時，也可請求（民法第 195 條第 3 項）。例如臺中 114中簡1108（2026/1）膝下截肢案，配偶判 25 萬、兒子分別判 30、10、10 萬；但也有截肢案法院認為家屬情節不夠重大而駁回（113中簡3306）。</p>`;
  if(k==='care')return `<p class="formula">法院標準不一：有判決以強制險標準每日 1,200 元計算親屬看護，也有以全日 2,400、半日 2,000 元計算。親屬看護也可以請求。</p>`;
  if(k==='car')return `<p class="formula">零件以定率遞減法折舊（汽車每年 0.369、機車每年 0.536、營業車每年 0.438），最低保留原價 1/10；工資、烤漆不扣折舊。車齡從出廠年月（以 15 日計）算到事故日，不滿一月以一月計。各法院作法不同：有的從出廠當月整月起算，車齡多 1 個月，金額較低；臺南、嘉義有判決改用平均法，金額較高。</p>`;
