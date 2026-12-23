@@ -125,6 +125,7 @@ const ITEMS=[
  {g:'財物',k:'appr',n:'車價鑑定費用',f:[['amt','鑑定費','m']]},
  {g:'財物',k:'prop',n:'其他財物',f:[['amt','衣物、手機、安全帽等合計','m']]},
  {g:'死亡事故',k:'fun',n:'喪葬費',f:[['amt','喪葬費合計','m']]},
+ {g:'死亡事故',k:'dep',n:'扶養費',f:[['mon','每人每月生活費','m',[26957]],['y1','第 1 位：可受扶養年數','n'],['n1','第 1 位：由幾個人分攤（含死者）','n'],['y2','第 2 位：可受扶養年數（沒有就空白）','n'],['n2','第 2 位：由幾個人分攤（含死者）','n'],['y3','第 3 位：可受扶養年數（沒有就空白）','n'],['n3','第 3 位：由幾個人分攤（含死者）','n']]},
  {g:'精神',k:'mental',n:'精神慰撫金',f:[['amt','請求金額','m']]},
  {g:'精神',k:'fmental',n:'家屬精神慰撫金',f:[['amt','請求金額（父母、子女、配偶合計）','m']]}
 ];
@@ -182,6 +183,7 @@ function calc(c,k){
   if(ds&&utc(...st)<utc(...ds))w.push('起算日早於事故日，請檢查。');
   if(ds&&c.items.work&&calc(c,'work').a>0&&utc(...st)<=utc(...ds))w.push('已另外計算「休養不能工作」，起算日請改成休養結束後，避免同一段時間重複計算。');
   return {a:yr*h,x:`年損失 ${fmt(yr)}（月薪 ${fmt(num(v.sal))} × 12 × ${p2(p)}%）× 霍夫曼係數 ${h.toFixed(4)}（${y.toFixed(2)} 年）${y?'':`；起算日已滿 ${p2(ret)} 歲`}`,w:w.join('')}}
+ case 'dep':{const yr=num(v.mon)*12,x=[];let a=0;for(const j of [1,2,3]){const y=Math.min(MAXY,num(v['y'+j]));if(!(y>0))continue;const n=Math.max(1,num(v['n'+j])),h=hoff(y),t=yr*h/n;a+=t;x.push(`第 ${j} 位 ${fmt(yr)} × 係數 ${h.toFixed(4)}（${y} 年）÷ ${n} 人 = ${fmt(t)}`)}return {a,x:x.join('；')||'請填每月生活費和年數'}}
  case 'fcare':{const y=Math.min(MAXY,num(v.yrs)),h=hoff(y),yr=num(v.rate)*365;return {a:yr*h,x:`每日 ${fmt(num(v.rate))} × 365 天 × 霍夫曼係數 ${h.toFixed(4)}（${y} 年）`}}
  case 'car':{const p=num(v.parts),d=depParts(p,v.kind,v.made,c.date),a=d.v+num(v.lab)+num(v.paint),
    part=d.mo>0?`零件 ${fmt(p)} 折舊後 ${fmt(d.v)}（${KINDS[kindOf(v.kind)][1]}，車齡 ${d.mo} 個月）`:`零件 ${fmt(p)}${p?(d.mo===-1?'（出廠年月晚於事故日，請檢查；未折舊）':'（未填出廠年月或事故日，未折舊）'):''}`;
@@ -264,7 +266,7 @@ function field(k,[fk,lab,t,pre]){
 function fillView(){
  const ks=ITEMS.filter(i=>cur.items[i.k]);
  if(!ks.length)return `<div class="card empty">還沒選項目，請先到「1 選項目」點選。</div>`;
- return ks.map(i=>`<div class="card"><h3>${i.n}<b id="sub-${i.k}">0</b></h3>${i.f.map(f=>field(i.k,f)).join('')}<div class="formula" id="fx-${i.k}" ${['care','work','labor','fcare','car'].includes(i.k)?'':'hidden'}></div>${extra(i.k)}</div>`).join('');
+ return ks.map(i=>`<div class="card"><h3>${i.n}<b id="sub-${i.k}">0</b></h3>${i.f.map(f=>field(i.k,f)).join('')}<div class="formula" id="fx-${i.k}" ${['care','work','labor','fcare','car','dep'].includes(i.k)?'':'hidden'}></div>${extra(i.k)}</div>`).join('');
 }
 function extra(k){
  if(k==='mental')return `<table class="ref"><tr><td colspan="2"><b>2026 判決行情</b>（全台判決統計，非法定標準）</td></tr>
@@ -280,6 +282,7 @@ function extra(k){
  if(k==='fmental')return `<p class="formula">被害人死亡時，父、母、子、女及配偶可各自請求（民法第 194 條）；重傷影響親子、配偶關係且情節重大時，也可請求（民法第 195 條第 3 項）。例如臺中 114中簡1108（2026/1）膝下截肢案，配偶判 25 萬、兒子分別判 30、10、10 萬；但也有截肢案法院認為家屬情節不夠重大而駁回（113中簡3306）。</p>`;
  if(k==='care')return `<p class="formula">法院標準不一：有判決以強制險標準每日 1,200 元計算親屬看護，也有以全日 2,400、半日 2,000 元計算。親屬看護也可以請求。</p>`;
  if(k==='car')return `<p class="formula">零件以定率遞減法折舊（汽車每年 0.369、機車每年 0.536、營業車每年 0.438），最低保留原價 1/10；工資、烤漆不扣折舊。車齡從出廠年月（以 15 日計）算到事故日，不滿一月以一月計。各法院作法不同：有的從出廠當月整月起算，車齡多 1 個月，金額較低；臺南、嘉義有判決改用平均法，金額較高。</p>`;
+ if(k==='dep')return `<p class="formula">死者依法要扶養的人（父母、未成年子女、配偶等）可以請求（民法第 192 條第 2 項）。26,957 元是臺中市 112 年每人每月消費支出，臺中 114中簡988 判決採用。<br>年數怎麼填：父母＝平均餘命扣掉到 65 歲的年數，例如 46 歲、平均餘命 38.86 年，46＋38.86－65＝19.86 年；未成年子女＝到 18 歲還有幾年。<br>分攤人數：有幾個人要一起扶養這位家人，包含死者。各法院認定可能不同，父母有財產能維持生活時，也可能不准。</p>`;
  if(k==='labor')return `<p class="formula">依霍夫曼計算法扣除中間利息（年息 5%，首期不扣除）。減損比例需醫院鑑定。</p>`;
  return '';
 }
